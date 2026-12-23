@@ -1,0 +1,100 @@
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .compare import Capture, classify
+from .config import Config, ConfigError, load_config
+from .report import Result, ScenarioResult, render_html, render_markdown
+from .runner import run_scenario, sh
+from .workspace import Side, git, make_side, remove_side
+
+
+def read_config(repo: Path, sha: str) -> Config:
+    try:
+        return load_config(git(repo, "show", f"{sha}:.evidence.yml"))
+    except RuntimeError as e:
+        raise ConfigError(f"no .evidence.yml in {sha[:12]}") from e
+
+
+def _step(name: str, command: str | None, side: Side) -> str | None:
+    """Run setup or reset. Returns why it failed, or None."""
+    if not command:
+        return None
+    try:
+        done = sh(command, side)
+    except subprocess.TimeoutExpired:
+        return f"{name} timed out"
+    if done.returncode:
+        return f"{name} failed: exit {done.returncode}\n{done.stderr.decode('utf-8', 'replace')[-2000:]}"
+    return None
+
+
+def _check(command: str | None, side: Side, broken: str | None) -> bool | None:
+    if not command:
+        return None
+    return not broken and _step("check", command, side) is None
+
+
+def _pass(cfg: Config, side: Side, broken: str | None) -> tuple[list[Capture], str | None]:
+    broken = broken or _step("reset", cfg.reset, side)
+    if broken:
+        return [Capture(-1, b"", b"", {}, broken) for _ in cfg.scenarios], broken
+    return [run_scenario(s, side) for s in cfg.scenarios], None
+
+
+def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str]) -> Result:
+    repo, out = Path(repo).resolve(), Path(out).resolve()
+    base, head = (git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").strip() for ref in (base, head))
+    cfg = read_config(repo, head)
+    changed = git(repo, "diff", "--name-only", "--no-renames", "-z", base, head).split("\0")
+    changed = [path for path in changed if path]
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        sides = []
+        try:
+            for name, sha, overlay in (("base", base, head), ("head", head, None)):
+                sides.append(make_side(repo, sha, Path(tmp), name, overlay))
+            base_side, head_side = sides
+            base_broken = _step("setup", cfg.setup, base_side)
+            head_broken = _step("setup", cfg.setup, head_side)
+            first, first_broken = _pass(cfg, base_side, base_broken)
+            second, second_broken = _pass(cfg, base_side, base_broken)
+            new, new_broken = _pass(cfg, head_side, head_broken)
+            broken = first_broken or second_broken or new_broken
+
+            roots = (str(base_side.root), str(base_side.root), str(head_side.root))
+            scenarios = []
+            for s, b1, b2, h in zip(cfg.scenarios, first, second, new, strict=False):
+                status, diff = ("failed", broken) if broken else classify(b1, b2, h, cfg.normalize, roots)
+                scenarios.append(ScenarioResult(s.name, status, diff))
+
+            check_broken = head_broken or _step("reset", cfg.reset, head_side)
+            test_ok = _check(cfg.test, head_side, check_broken)
+            lint_ok = _check(cfg.lint, head_side, check_broken)
+        finally:
+            for side in sides:
+                remove_side(repo, side)
+
+    result = Result(
+        base_sha=base,
+        head_sha=head,
+        scenarios=scenarios,
+        test_ok=test_ok,
+        lint_ok=lint_ok,
+        changed_files=changed,
+        uncovered={},
+        unmeasured=[],
+        config_changed=any(p == ".evidence.yml" or p.startswith("evidence/") for p in changed),
+        expected=expected,
+        label="risk: high",
+        reasons=["risk rules are not applied yet"],
+    )
+    write(result, out)
+    return result
+
+
+def write(result: Result, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "result.json").write_text(result.to_json(), encoding="utf-8")
+    (out / "report.html").write_text(render_html(result), encoding="utf-8")
+    (out / "summary.md").write_text(render_markdown(result), encoding="utf-8")

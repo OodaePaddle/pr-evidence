@@ -78,7 +78,9 @@ def load_config(text: str) -> Config:
         raise ConfigError(f"not valid YAML: {e}") from e
     commands = ("setup", "reset", "test", "lint")
     globs = ("protected", "docs", "tests")
-    raw = _mapping({} if raw is None else raw, "config", (), commands + globs + ("serve", "scenarios", "normalize"))
+    raw = _mapping(
+        {} if raw is None else raw, "config", (), commands + globs + ("serve", "scenarios", "normalize")
+    )
 
     serve = None
     if raw.get("serve") is not None:
@@ -88,7 +90,9 @@ def load_config(text: str) -> Config:
     scenarios = []
     for item in _list(raw.get("scenarios"), "scenarios"):
         s = _mapping(item, "scenario", ("name", "run"), ("outputs",))
-        scenarios.append(Scenario(_text(s["name"], "name"), _text(s["run"], "run"), _texts(s.get("outputs"), "outputs")))
+        scenarios.append(
+            Scenario(_text(s["name"], "name"), _text(s["run"], "run"), _texts(s.get("outputs"), "outputs"))
+        )
     names = [s.name for s in scenarios]
     if len(names) != len(set(names)):
         raise ConfigError("scenario names must be unique")

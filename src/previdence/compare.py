@@ -60,9 +60,10 @@ def _diff(old: dict[str, bytes], new: dict[str, bytes]) -> str:
     return "\n".join(out)
 
 
-def classify(base1: Capture, base2: Capture, head: Capture, rules: list[Rule],
-             roots: tuple[str, str, str]) -> tuple[str, str]:
-    a, b, h = (_parts(c, rules, r) for c, r in zip((base1, base2, head), roots))
+def classify(
+    base1: Capture, base2: Capture, head: Capture, rules: list[Rule], roots: tuple[str, str, str]
+) -> tuple[str, str]:
+    a, b, h = (_parts(c, rules, r) for c, r in zip((base1, base2, head), roots, strict=False))
     # Base failed both times: nothing to compare against, whatever the error text was.
     if base1.error is not None and base2.error is not None:
         return ("failed", h["error"].decode("utf-8", "replace")) if head.error is not None else ("new", "")

@@ -24,18 +24,21 @@ def test_empty_file_is_valid_and_has_no_scenarios():
     assert load_config("").scenarios == []
 
 
-@pytest.mark.parametrize("text", [
-    "scenarios:\n  - {name: a}\n",                                  # no run
-    "scenarios:\n  - {name: a, run: x}\n  - {name: a, run: y}\n",   # duplicate name
-    "scenaros: []\n",                                               # unknown key
-    "scenarios:\n  - {name: a, run: x, output: [o]}\n",             # unknown nested key
-    "scenarios: hello\n",
-    "protected: src/**\n",                                          # not a list
-    "normalize:\n  - {pattern: '(', replace: x}\n",                 # bad regex
-    "serve: {command: c}\n",
-    "- a\n",
-    "a: [\n",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "scenarios:\n  - {name: a}\n",  # no run
+        "scenarios:\n  - {name: a, run: x}\n  - {name: a, run: y}\n",  # duplicate name
+        "scenaros: []\n",  # unknown key
+        "scenarios:\n  - {name: a, run: x, output: [o]}\n",  # unknown nested key
+        "scenarios: hello\n",
+        "protected: src/**\n",  # not a list
+        "normalize:\n  - {pattern: '(', replace: x}\n",  # bad regex
+        "serve: {command: c}\n",
+        "- a\n",
+        "a: [\n",
+    ],
+)
 def test_rejects(text):
     with pytest.raises(ConfigError):
         load_config(text)

@@ -11,27 +11,33 @@ def cap(out=b"", code=0, err=b"", files=None, error=None):
 ROOTS = ("/b", "/b", "/h")
 
 
-@pytest.mark.parametrize("b1,b2,head,status", [
-    (cap(b"1"), cap(b"1"), cap(b"1"), "unchanged"),
-    (cap(b"1"), cap(b"1"), cap(b"2"), "changed"),
-    (cap(b"1"), cap(b"2"), cap(b"1"), "unstable"),
-    (cap(error="x"), cap(error="x"), cap(b"1"), "new"),
-    (cap(b"1"), cap(b"1"), cap(error="x"), "failed"),
-    (cap(error="x"), cap(error="x"), cap(error="x"), "failed"),
-    (cap(error="x"), cap(b"1"), cap(b"1"), "unstable"),
-    (cap(b"\xff\x00"), cap(b"\xff\x00"), cap(b"\xff\x01"), "changed"),
-])
+@pytest.mark.parametrize(
+    "b1,b2,head,status",
+    [
+        (cap(b"1"), cap(b"1"), cap(b"1"), "unchanged"),
+        (cap(b"1"), cap(b"1"), cap(b"2"), "changed"),
+        (cap(b"1"), cap(b"2"), cap(b"1"), "unstable"),
+        (cap(error="x"), cap(error="x"), cap(b"1"), "new"),
+        (cap(b"1"), cap(b"1"), cap(error="x"), "failed"),
+        (cap(error="x"), cap(error="x"), cap(error="x"), "failed"),
+        (cap(error="x"), cap(b"1"), cap(b"1"), "unstable"),
+        (cap(b"\xff\x00"), cap(b"\xff\x00"), cap(b"\xff\x01"), "changed"),
+    ],
+)
 def test_classify(b1, b2, head, status):
     assert classify(b1, b2, head, [], ROOTS)[0] == status
 
 
-@pytest.mark.parametrize("base,head", [
-    (cap(code=0), cap(code=1)),
-    (cap(err=b"a"), cap(err=b"b")),
-    (cap(files={"f": b"1"}), cap(files={"f": b"2"})),
-    (cap(files={}), cap(files={"f": b"1"})),
-    (cap(files={"f": b"1"}), cap(files={})),
-])
+@pytest.mark.parametrize(
+    "base,head",
+    [
+        (cap(code=0), cap(code=1)),
+        (cap(err=b"a"), cap(err=b"b")),
+        (cap(files={"f": b"1"}), cap(files={"f": b"2"})),
+        (cap(files={}), cap(files={"f": b"1"})),
+        (cap(files={"f": b"1"}), cap(files={})),
+    ],
+)
 def test_every_captured_part_counts(base, head):
     status, diff = classify(base, base, head, [], ROOTS)
     assert status == "changed" and diff

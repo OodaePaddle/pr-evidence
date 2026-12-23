@@ -24,3 +24,6 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 exclude = ["samples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]

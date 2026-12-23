@@ -15,7 +15,9 @@ class Side:
 
 
 def git(repo: Path, *args: str) -> str:
-    done = subprocess.run(["git", "-C", str(repo), *args], check=False, capture_output=True, text=True, encoding="utf-8")
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args], check=False, capture_output=True, text=True, encoding="utf-8"
+    )
     if done.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {done.stderr.strip()}")
     return done.stdout
@@ -37,8 +39,9 @@ def make_side(repo: Path, sha: str, work: Path, name: str, overlay_sha: str | No
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     python = bin_dir / ("python.exe" if sys.platform == "win32" else "python")
-    subprocess.run([python, "-m", "pip", "install", "-q", "coverage>=7.10"], check=True, env=env,
-                   capture_output=True)
+    subprocess.run(
+        [python, "-m", "pip", "install", "-q", "coverage>=7.10"], check=True, env=env, capture_output=True
+    )
     return Side(root, env_dir, env)
 
 
@@ -55,5 +58,8 @@ def _overlay(root: Path, sha: str) -> None:
 
 
 def remove_side(repo: Path, side: Side) -> None:
-    subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(side.root)],
-                   check=False, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "remove", "--force", str(side.root)],
+        check=False,
+        capture_output=True,
+    )

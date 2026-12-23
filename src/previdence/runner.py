@@ -23,8 +23,16 @@ def kill_tree(proc: subprocess.Popen) -> None:
 def sh(command: str, side: Side, timeout: int = 600) -> subprocess.CompletedProcess[bytes]:
     # Files, not pipes: a background child holding a pipe open would hang the read.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        proc = subprocess.Popen(command, shell=True, cwd=side.root, env=side.env, stdin=subprocess.DEVNULL,
-                                stdout=out, stderr=err, start_new_session=sys.platform != "win32")
+        proc = subprocess.Popen(
+            command,
+            shell=True,
+            cwd=side.root,
+            env=side.env,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=err,
+            start_new_session=sys.platform != "win32",
+        )
         try:
             proc.wait(timeout)
         except subprocess.TimeoutExpired:
@@ -50,7 +58,12 @@ def run_scenario(s: Scenario, side: Side, timeout: int = 300) -> Capture:
     missing = [name for name, path in paths.items() if not path.is_file()]
     if missing:
         detail = done.stderr.decode("utf-8", "replace")[-2000:]
-        return Capture(done.returncode, done.stdout, done.stderr, {},
-                       f"missing output: {', '.join(missing)} (exit {done.returncode})\n{detail}")
+        return Capture(
+            done.returncode,
+            done.stdout,
+            done.stderr,
+            {},
+            f"missing output: {', '.join(missing)} (exit {done.returncode})\n{detail}",
+        )
     files = {name: path.read_bytes() for name, path in paths.items()}
     return Capture(done.returncode, done.stdout, done.stderr, files)
