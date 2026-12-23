@@ -3,10 +3,22 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 from .compare import Capture
 from .config import Scenario
 from .workspace import Side
+
+
+def group_gone(pgid: int, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def kill_tree(proc: subprocess.Popen) -> None:
@@ -18,6 +30,8 @@ def kill_tree(proc: subprocess.Popen) -> None:
         except ProcessLookupError:
             pass
     proc.wait()
+    if sys.platform != "win32":
+        group_gone(proc.pid, 5)  # SIGKILL is asynchronous, and the shell can die before what it started
 
 
 def sh(command: str, side: Side, timeout: int = 600) -> subprocess.CompletedProcess[bytes]:

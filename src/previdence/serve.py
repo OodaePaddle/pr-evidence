@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from .config import Serve
-from .runner import kill_tree
+from .runner import group_gone, kill_tree
 from .workspace import Side
 
 
@@ -44,17 +44,6 @@ def _responds(url: str) -> bool:
         return False
 
 
-def _group_gone(pgid: int, seconds: float) -> bool:
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        try:
-            os.killpg(pgid, 0)
-        except ProcessLookupError:
-            return True
-        time.sleep(0.1)
-    return False
-
-
 def _stop(proc: subprocess.Popen) -> bool:
     if sys.platform == "win32":
         kill_tree(proc)
@@ -63,7 +52,7 @@ def _stop(proc: subprocess.Popen) -> bool:
     try:
         os.killpg(proc.pid, signal.SIGINT)
         proc.wait(10)
-        clean = _group_gone(proc.pid, 10)
+        clean = group_gone(proc.pid, 10)
     except ProcessLookupError:
         clean = False
     except subprocess.TimeoutExpired:
