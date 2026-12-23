@@ -1,10 +1,13 @@
 import subprocess
 import tempfile
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 
+from . import coverage
 from .compare import Capture, classify
 from .config import Config, ConfigError, load_config
+from .diff import changes
 from .report import Result, ScenarioResult, render_html, render_markdown
 from .runner import run_scenario, sh
 from .serve import ServeError, serving
@@ -37,11 +40,12 @@ def _check(command: str | None, side: Side, broken: str | None) -> bool | None:
     return not broken and _step("check", command, side) is None
 
 
-def _pass(cfg: Config, side: Side, broken: str | None) -> tuple[list[Capture], str | None, bool]:
+def _pass(cfg: Config, side: Side, broken: str | None, data: Path) -> tuple[list[Capture], str | None, bool]:
     """One pass over the scenarios: captures, why it failed, whether the server stopped cleanly."""
     broken = broken or _step("reset", cfg.reset, side)
     stop = None
     if not broken:
+        side = replace(side, env=coverage.enable(side, data))  # not for reset, only what scenarios run
         try:
             with serving(cfg.serve, side) if cfg.serve else nullcontext() as stop:
                 captures = [run_scenario(s, side) for s in cfg.scenarios]
@@ -50,6 +54,11 @@ def _pass(cfg: Config, side: Side, broken: str | None) -> tuple[list[Capture], s
     if broken:
         return [Capture(-1, b"", b"", {}, broken) for _ in cfg.scenarios], broken, True
     return captures, None, stop is None or stop.clean
+
+
+def _source(repo: Path, sha: str, path: str) -> str:
+    done = subprocess.run(["git", "-C", str(repo), "show", f"{sha}:{path}"], check=True, capture_output=True)
+    return done.stdout.decode("utf-8-sig")
 
 
 def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str]) -> Result:
@@ -65,11 +74,12 @@ def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str
             for name, sha, overlay in (("base", base, head), ("head", head, None)):
                 sides.append(make_side(repo, sha, Path(tmp), name, overlay))
             base_side, head_side = sides
+            base_data, head_data = Path(tmp).resolve() / "base-cov", Path(tmp).resolve() / "head-cov"
             base_broken = _step("setup", cfg.setup, base_side)
             head_broken = _step("setup", cfg.setup, head_side)
-            first, first_broken, first_clean = _pass(cfg, base_side, base_broken)
-            second, second_broken, second_clean = _pass(cfg, base_side, base_broken)
-            new, new_broken, new_clean = _pass(cfg, head_side, head_broken)
+            first, first_broken, first_clean = _pass(cfg, base_side, base_broken, base_data)
+            second, second_broken, second_clean = _pass(cfg, base_side, base_broken, base_data)
+            new, new_broken, new_clean = _pass(cfg, head_side, head_broken, head_data)
             broken = first_broken or second_broken or new_broken
 
             roots = (str(base_side.root), str(base_side.root), str(head_side.root))
@@ -81,6 +91,17 @@ def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str
             check_broken = head_broken or _step("reset", cfg.reset, head_side)
             test_ok = _check(cfg.test, head_side, check_broken)
             lint_ok = _check(cfg.lint, head_side, check_broken)
+
+            # An unclean server stop may have lost data, so that side counts as unmeasured.
+            base_run = coverage.collect(base_side, base_data) if first_clean and second_clean else None
+            head_run = coverage.collect(head_side, head_data) if new_clean else None
+            missed, unmeasured = coverage.uncovered(
+                changes(repo, base, head),
+                lambda path: _source(repo, base, path),
+                lambda path: _source(repo, head, path),
+                base_run,
+                head_run,
+            )
         finally:
             for side in sides:
                 remove_side(repo, side)
@@ -92,8 +113,8 @@ def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str
         test_ok=test_ok,
         lint_ok=lint_ok,
         changed_files=changed,
-        uncovered={},
-        unmeasured=[],
+        uncovered=missed,
+        unmeasured=unmeasured,
         config_changed=any(p == ".evidence.yml" or p.startswith("evidence/") for p in changed),
         expected=expected,
         label="risk: high",
