@@ -49,3 +49,11 @@ def test_outcome_of_a_result(tmp_path):
     source = (repo / "invoice.py").read_text(encoding="utf-8")
     row = measure.run_change(repo, "invoice.py", source.replace("total *= 0.9\n", "total *= 0.8\n"), tmp_path)
     assert (row["outcome"], row["label"]) == ("changed", "risk: high")
+
+
+def test_the_output_folder_is_created(tmp_path, monkeypatch):
+    row = {"outcome": "missed", "label": "risk: low", "tests_passed": True}
+    monkeypatch.setattr(measure, "run_change", lambda *args: row)
+    out = tmp_path / "new" / "results.csv"
+    assert measure.main(["--only", "cli", "--count", "1", "--out", str(out)]) == 0
+    assert out.read_text().count("risk: low") == 1 + len(measure.NEUTRAL["cli"])

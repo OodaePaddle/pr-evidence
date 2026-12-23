@@ -122,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--count", type=int, default=40, help="mutants per sample, chosen with a fixed seed")
     parser.add_argument("--only", choices=sorted(SOURCE), help="measure one sample")
     args = parser.parse_args(argv)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, open(args.out, "w", newline="") as f:
         table = csv.DictWriter(
             f, ["sample", "kind", "mutant", "outcome", "label", "tests_passed"], lineterminator="\n"
