@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "previdence"
+version = "0.1.0"
+description = "Verification for pull requests: review the evidence, not just the diff."
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6", "coverage>=7.10"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+pr-evidence = "previdence.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+exclude = ["samples"]
