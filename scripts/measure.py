@@ -120,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--samples", type=Path, default=Path(__file__).parents[1] / "samples")
     parser.add_argument("--out", type=Path, default=Path("results.csv"))
     parser.add_argument("--count", type=int, default=40, help="mutants per sample, chosen with a fixed seed")
+    parser.add_argument("--only", choices=sorted(SOURCE), help="measure one sample")
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, open(args.out, "w", newline="") as f:
         table = csv.DictWriter(
@@ -127,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         table.writeheader()
         for name, path in SOURCE.items():
+            if args.only and name != args.only:
+                continue
             repo = sample_repo(args.samples / name, Path(tmp) / name)
             source = (repo / path).read_text(encoding="utf-8")
             every = mutants(source)
