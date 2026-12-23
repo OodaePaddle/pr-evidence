@@ -27,6 +27,9 @@ class Result:
     label: str
     reasons: list[str] = field(default_factory=list)
     rules_version: int = 1
+    exempt: list[str] = field(default_factory=list)  # added tests and scenarios, skipped by the file rules
+    edited_tests: list[str] = field(default_factory=list)
+    broken_on_base: list[str] = field(default_factory=list)  # old scenarios that only run on head
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)

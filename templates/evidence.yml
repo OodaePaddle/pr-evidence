@@ -8,8 +8,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Drops the old label before anything else, so a stale "low" never outlives a new push.
+  revoke:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          pip install git+https://github.com/OWNER/pr-evidence@v1
+          pr-evidence revoke --repo "$GITHUB_REPOSITORY" --pr "$PR"
+
   # Runs the PR's code. No write access and no secrets.
   run:
+    needs: revoke
     runs-on: ubuntu-latest
     permissions:
       contents: read

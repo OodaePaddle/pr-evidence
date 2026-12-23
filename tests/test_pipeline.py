@@ -120,3 +120,44 @@ def test_serves_each_pass_and_fails_scenarios_when_it_cannot(git_repo, tmp_path)
     git(repo, "commit", "-qam", "broken server")
     r = run_pipeline(repo, base, "HEAD", tmp_path / "out3", [])
     assert statuses(r) == {"a": "failed"} and "server" in r.scenarios[0].diff
+
+
+FEATURE = """def add(a, b):
+    return a + b
+print(add(1, 2))
+"""
+BASE = {
+    ".evidence.yml": "test: python -c pass\nlint: python -c pass\n"
+    "scenarios:\n  - {name: add, run: python app.py}\n",
+    "app.py": FEATURE,
+    "tests/test_app.py": "def test_add():\n    assert 1 + 2 == 3\n",
+}
+
+
+def test_feature_with_test_and_scenario_is_medium(git_repo, tmp_path):
+    repo, base, head = git_repo(
+        BASE,
+        {
+            ".evidence.yml": BASE[".evidence.yml"] + "  - {name: mul, run: python mul.py}\n",
+            "mul.py": "print(2 * 3)\n",
+            "tests/test_app.py": BASE["tests/test_app.py"] + "def test_mul():\n    assert 2 * 3 == 6\n",
+        },
+    )
+    r = run_pipeline(repo, base, head, tmp_path / "out", [])
+    assert (r.label, statuses(r)["mul"]) == ("risk: medium", "new"), r.reasons
+    assert r.config_changed is False
+
+
+def test_editing_an_assertion_is_high(git_repo, tmp_path):
+    repo, base, head = git_repo(BASE, {"tests/test_app.py": "def test_add():\n    assert True\n"})
+    r = run_pipeline(repo, base, head, tmp_path / "out", [])
+    assert r.label == "risk: high" and r.edited_tests == ["tests/test_app.py"], r.reasons
+
+
+def test_compares_with_the_merge_base(git_repo, tmp_path):
+    repo, base, head = git_repo(BASE, {"notes.md": "n\n"})
+    git(repo, "checkout", "-q", "-b", "other", base)
+    (repo / "app.py").write_text(FEATURE.replace("a + b", "a * b"))
+    git(repo, "commit", "-qam", "main moved on")
+    r = run_pipeline(repo, "other", head, tmp_path / "out", [])
+    assert r.changed_files == ["notes.md"] and statuses(r) == {"add": "unchanged"}

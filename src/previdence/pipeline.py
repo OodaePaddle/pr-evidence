@@ -8,6 +8,7 @@ from . import coverage
 from .compare import Capture, classify
 from .config import Config, ConfigError, load_config
 from .diff import changes
+from .label import RULES_VERSION, assess_files, decide
 from .report import Result, ScenarioResult, render_html, render_markdown
 from .runner import run_scenario, sh
 from .serve import ServeError, serving
@@ -64,9 +65,18 @@ def _source(repo: Path, sha: str, path: str) -> str:
 def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str]) -> Result:
     repo, out = Path(repo).resolve(), Path(out).resolve()
     base, head = (git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").strip() for ref in (base, head))
+    base = git(repo, "merge-base", base, head).strip()  # what the PR changed, not what base gained since
     cfg = read_config(repo, head)
-    changed = git(repo, "diff", "--name-only", "--no-renames", "-z", base, head).split("\0")
-    changed = [path for path in changed if path]
+    try:
+        base_cfg = read_config(repo, base)
+    except ConfigError:
+        base_cfg = None
+    entries = git(repo, "diff", "--name-status", "--no-renames", "-z", base, head).split("\0")
+    kinds = {"A": "added", "D": "removed"}
+    files = {
+        path: kinds.get(code, "modified") for code, path in zip(entries[::2], entries[1::2], strict=False)
+    }
+    old_names = {s.name for s in base_cfg.scenarios} if base_cfg else set()
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         sides = []
@@ -86,6 +96,8 @@ def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str
             scenarios = []
             for s, b1, b2, h in zip(cfg.scenarios, first, second, new, strict=False):
                 status, diff = ("failed", broken) if broken else classify(b1, b2, h, cfg.normalize, roots)
+                if s.name not in old_names and status in ("changed", "unchanged", "unstable", "new"):
+                    status, diff = "new", diff
                 scenarios.append(ScenarioResult(s.name, status, diff))
 
             check_broken = head_broken or _step("reset", cfg.reset, head_side)
@@ -106,20 +118,27 @@ def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str
             for side in sides:
                 remove_side(repo, side)
 
+    exempt, edited_tests, config_changed = assess_files(
+        files, base_cfg, cfg, lambda path: _source(repo, base, path), lambda path: _source(repo, head, path)
+    )
     result = Result(
         base_sha=base,
         head_sha=head,
         scenarios=scenarios,
         test_ok=test_ok,
         lint_ok=lint_ok,
-        changed_files=changed,
+        changed_files=list(files),
         uncovered=missed,
         unmeasured=unmeasured,
-        config_changed=any(p == ".evidence.yml" or p.startswith("evidence/") for p in changed),
+        config_changed=config_changed,
         expected=expected,
-        label="risk: high",
-        reasons=["risk rules are not applied yet"],
+        label="",
+        rules_version=RULES_VERSION,
+        exempt=exempt,
+        edited_tests=edited_tests,
+        broken_on_base=[s.name for s in scenarios if s.status == "new" and s.name in old_names],
     )
+    result.label, result.reasons = decide(result, cfg)
     write(result, out)
     return result
 
