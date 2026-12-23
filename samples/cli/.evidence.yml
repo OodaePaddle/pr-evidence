@@ -1,0 +1,9 @@
+test: python -m unittest discover -s tests -t .
+lint: python -m compileall -q invoice.py
+tests: ['tests/**']
+scenarios:
+  - {name: invoice-small, run: python invoice.py invoice ada}
+  - {name: invoice-large, run: python invoice.py invoice bo}
+  - {name: invoice-unknown, run: python invoice.py invoice zed}
+  - {name: top, run: python invoice.py top 3}
+  - {name: export, run: python invoice.py export totals.csv, outputs: [totals.csv]}

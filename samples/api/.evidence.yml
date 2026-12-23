@@ -1,0 +1,12 @@
+test: python -m unittest discover -s tests -t .
+lint: python -m compileall -q app.py
+tests: ['tests/**']
+serve:
+  command: python app.py
+  ready: http://127.0.0.1:8765
+scenarios:
+  - {name: create, run: python evidence/client.py create}
+  - {name: finish, run: python evidence/client.py finish}
+  - {name: order, run: python evidence/client.py order}
+  - {name: errors, run: python evidence/client.py errors}
+  - {name: delete, run: python evidence/client.py delete}
