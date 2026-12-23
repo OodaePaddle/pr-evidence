@@ -23,3 +23,9 @@ def test_added_removed_binary_and_mode_only(git_repo):
     assert found["sp ace é.py"].added == {1}
     assert found["b.bin"].binary and not found["a.py"].binary
     assert "m.sh" in found
+
+
+def test_a_changed_file_that_is_not_utf8(git_repo):
+    repo, base, head = git_repo({"a.txt": b"caf\xe9\n"}, {"a.txt": b"caf\xe9s\n"})
+    [change] = changes(repo, base, head)
+    assert (change.path, change.added) == ("a.txt", {1})

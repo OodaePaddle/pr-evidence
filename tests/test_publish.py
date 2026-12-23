@@ -95,6 +95,7 @@ def test_workflow_keeps_write_access_away_from_pr_code():
     assert "pull_request_target" not in text
     assert run["permissions"] == {"contents": "read"}
     assert post["permissions"]["pull-requests"] == "write"
+    assert post["permissions"]["contents"] == "read"  # publish reads both configs through the API
     assert not any("checkout" in step.get("uses", "") for step in post["steps"])
     assert "head.repo.full_name == github.repository" in post["if"]
     assert not any("${{ github.event.pull_request.body" in step.get("run", "") for step in run["steps"])
