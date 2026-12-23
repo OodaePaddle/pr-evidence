@@ -1,7 +1,9 @@
 import json
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
 from .config import load_config
@@ -20,7 +22,7 @@ def run_gh(args: list[str]) -> str:
     return done.stdout
 
 
-def _own_comment(repo: str, pr: int, gh: Gh) -> int | None:
+def _own_comment(repo: str, pr: int, gh: Gh) -> dict | None:
     lines = gh(
         [
             "api",
@@ -33,7 +35,7 @@ def _own_comment(repo: str, pr: int, gh: Gh) -> int | None:
     for line in lines.splitlines():
         c = json.loads(line)
         if c["user"] == BOT and c["body"].startswith(MARKER):
-            return int(c["id"])
+            return c
     return None
 
 
@@ -96,5 +98,70 @@ def publish(result: Result, repo: str, pr: int, gh: Gh) -> None:
     if existing is None:
         gh(["api", f"repos/{repo}/issues/{pr}/comments", "-f", f"body={body}"])
     else:
-        gh(["api", "-X", "PATCH", f"repos/{repo}/issues/comments/{existing}", "-f", f"body={body}"])
+        gh(
+            [
+                "api",
+                "-X",
+                "PATCH",
+                f"repos/{repo}/issues/comments/{int(existing['id'])}",
+                "-f",
+                f"body={body}",
+            ]
+        )
     apply_label(result.label, repo, pr, gh)
+
+
+PROBLEM = "evidence: problem-found"  # added by people; revoke never removes it
+CLEAN_AFTER = timedelta(days=30)
+
+
+def shadow(repo: str, gh: Gh, now: datetime | None = None) -> dict[str, int]:
+    """Merged PRs by risk label, counting only those labelled by the current rules."""
+    now = now or datetime.now(UTC)
+    counts = {"low": 0, "medium": 0, "high": 0, "low_with_problem": 0, "low_clean": 0}
+    prs = json.loads(
+        gh(
+            [
+                "pr",
+                "list",
+                "--repo",
+                repo,
+                "--state",
+                "merged",
+                "--limit",
+                "1000",
+                "--json",
+                "number,labels,mergedAt",
+            ]
+        )
+    )
+    for pr in prs:
+        names = {label["name"] for label in pr["labels"]}
+        label = next((n for n in ("low", "medium", "high") if f"risk: {n}" in names), None)
+        if not label or not pr["mergedAt"]:
+            continue
+        comment = _own_comment(repo, pr["number"], gh)
+        version = comment and re.search(r"Risk rules version (\d+)", comment["body"])
+        if not version or int(version[1]) != RULES_VERSION:
+            continue
+        counts[label] += 1
+        if label == "low":
+            if PROBLEM in names:
+                counts["low_with_problem"] += 1
+            elif now - datetime.fromisoformat(pr["mergedAt"]) >= CLEAN_AFTER:
+                counts["low_clean"] += 1
+    return counts
+
+
+def describe(counts: dict[str, int]) -> str:
+    lines = [f"Merged PRs labelled by rules version {RULES_VERSION} (latest 1000 merged):"]
+    lines += [f"  {name}: {counts[name]}" for name in ("low", "medium", "high")]
+    lines.append(f"  low with a problem found: {counts['low_with_problem']}")
+    lines.append(f"  low and clean after 30 days: {counts['low_clean']}")
+    n = counts["low_clean"]
+    if n and not counts["low_with_problem"]:
+        lines.append(
+            f"With no misses in {n}, the miss rate is under about {min(3 / n, 1):.0%} (95% confidence)."
+        )
+    lines.append("A problem nobody noticed or labelled cannot be detected.")
+    return "\n".join(lines)

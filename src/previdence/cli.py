@@ -6,7 +6,7 @@ from pathlib import Path
 from .config import ConfigError
 from .label import parse_expected, revoke
 from .pipeline import run_pipeline
-from .publish import publish, run_gh
+from .publish import describe, publish, run_gh, shadow
 from .report import Result
 
 
@@ -30,9 +30,14 @@ def main(argv: list[str] | None = None) -> int:
     drop = commands.add_parser("revoke", help="remove the risk labels from a pull request")
     drop.add_argument("--repo", required=True)
     drop.add_argument("--pr", required=True, type=int)
+    log = commands.add_parser("shadow", help="count merged pull requests by risk label and outcome")
+    log.add_argument("--repo", required=True)
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "shadow":
+            print(describe(shadow(args.repo, run_gh)))
+            return 0
         if args.command == "revoke":
             revoke(args.repo, args.pr, run_gh)
             return 0
