@@ -17,8 +17,15 @@ def run_gh(args: list[str]) -> str:
 
 
 def _own_comment(repo: str, pr: int, gh: Gh) -> int | None:
-    lines = gh(["api", "--paginate", f"repos/{repo}/issues/{pr}/comments",
-                "--jq", ".[] | {id, user: .user.login, body}"])
+    lines = gh(
+        [
+            "api",
+            "--paginate",
+            f"repos/{repo}/issues/{pr}/comments",
+            "--jq",
+            ".[] | {id, user: .user.login, body}",
+        ]
+    )
     for line in lines.splitlines():
         c = json.loads(line)
         if c["user"] == BOT and c["body"].startswith(MARKER):

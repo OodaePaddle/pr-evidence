@@ -7,9 +7,20 @@ from previdence.report import MARKER, Result
 
 
 def result(**kw):
-    base = {"base_sha": "a" * 40, "head_sha": "b" * 40, "scenarios": [], "test_ok": True, "lint_ok": True,
-            "changed_files": [], "uncovered": {}, "unmeasured": [], "config_changed": False, "expected": [],
-            "label": "risk: high", "reasons": []}
+    base = {
+        "base_sha": "a" * 40,
+        "head_sha": "b" * 40,
+        "scenarios": [],
+        "test_ok": True,
+        "lint_ok": True,
+        "changed_files": [],
+        "uncovered": {},
+        "unmeasured": [],
+        "config_changed": False,
+        "expected": [],
+        "label": "risk: high",
+        "reasons": [],
+    }
     return Result(**(base | kw))
 
 

@@ -1,6 +1,8 @@
 import json
+import socket
 
 import pytest
+from conftest import git
 
 from previdence.cli import main
 from previdence.config import ConfigError
@@ -92,3 +94,29 @@ def test_cli_writes_result(git_repo, tmp_path):
     )
     data = json.loads((tmp_path / "out" / "result.json").read_text())
     assert code == 0 and data["expected"] == ["a", "b"]
+
+
+def test_serves_each_pass_and_fails_scenarios_when_it_cannot(git_repo, tmp_path):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    get = f"import urllib.request\nprint(urllib.request.urlopen('http://127.0.0.1:{port}/v.txt').read())\n"
+
+    def files(command):
+        return {
+            ".evidence.yml": f"serve: {{command: '{command}', ready: 'http://127.0.0.1:{port}'}}\n"
+            "scenarios:\n  - {name: a, run: python evidence/get.py}\n",
+            "evidence/get.py": get,
+            "v.txt": "old",
+        }
+
+    command = f"python -m http.server {port} --bind 127.0.0.1"
+    repo, base, head = git_repo(files(command), {"v.txt": "new"})
+    assert statuses(run_pipeline(repo, base, head, tmp_path / "out", [])) == {"a": "changed"}
+    broken = run_pipeline(repo, base, base, tmp_path / "out2", [])
+    assert statuses(broken) == {"a": "unchanged"}
+    git(repo, "commit", "-qam", "noop", "--allow-empty")
+    (repo / ".evidence.yml").write_text(files("exit 3")[".evidence.yml"])
+    git(repo, "commit", "-qam", "broken server")
+    r = run_pipeline(repo, base, "HEAD", tmp_path / "out3", [])
+    assert statuses(r) == {"a": "failed"} and "server" in r.scenarios[0].diff

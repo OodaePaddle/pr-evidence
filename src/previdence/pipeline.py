@@ -1,11 +1,13 @@
 import subprocess
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 from .compare import Capture, classify
 from .config import Config, ConfigError, load_config
 from .report import Result, ScenarioResult, render_html, render_markdown
 from .runner import run_scenario, sh
+from .serve import ServeError, serving
 from .workspace import Side, git, make_side, remove_side
 
 
@@ -35,11 +37,19 @@ def _check(command: str | None, side: Side, broken: str | None) -> bool | None:
     return not broken and _step("check", command, side) is None
 
 
-def _pass(cfg: Config, side: Side, broken: str | None) -> tuple[list[Capture], str | None]:
+def _pass(cfg: Config, side: Side, broken: str | None) -> tuple[list[Capture], str | None, bool]:
+    """One pass over the scenarios: captures, why it failed, whether the server stopped cleanly."""
     broken = broken or _step("reset", cfg.reset, side)
+    stop = None
+    if not broken:
+        try:
+            with serving(cfg.serve, side) if cfg.serve else nullcontext() as stop:
+                captures = [run_scenario(s, side) for s in cfg.scenarios]
+        except ServeError as e:
+            broken = str(e)
     if broken:
-        return [Capture(-1, b"", b"", {}, broken) for _ in cfg.scenarios], broken
-    return [run_scenario(s, side) for s in cfg.scenarios], None
+        return [Capture(-1, b"", b"", {}, broken) for _ in cfg.scenarios], broken, True
+    return captures, None, stop is None or stop.clean
 
 
 def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str]) -> Result:
@@ -57,9 +67,9 @@ def run_pipeline(repo: Path, base: str, head: str, out: Path, expected: list[str
             base_side, head_side = sides
             base_broken = _step("setup", cfg.setup, base_side)
             head_broken = _step("setup", cfg.setup, head_side)
-            first, first_broken = _pass(cfg, base_side, base_broken)
-            second, second_broken = _pass(cfg, base_side, base_broken)
-            new, new_broken = _pass(cfg, head_side, head_broken)
+            first, first_broken, first_clean = _pass(cfg, base_side, base_broken)
+            second, second_broken, second_clean = _pass(cfg, base_side, base_broken)
+            new, new_broken, new_clean = _pass(cfg, head_side, head_broken)
             broken = first_broken or second_broken or new_broken
 
             roots = (str(base_side.root), str(base_side.root), str(head_side.root))
